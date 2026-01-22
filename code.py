@@ -11,6 +11,7 @@ from matplotlib import cm
 import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 
+
 def mesh(nx,ny,Lx,Ly):
    i = np.arange(0,nx)[na,:] * np.ones((ny,1), np.int64)
    j = np.arange(0,ny)[:,na] * np.ones((1,nx), np.int64)
@@ -24,7 +25,144 @@ def mesh(nx,ny,Lx,Ly):
    v = np.concatenate(((Lx/(nx-1)*i)[:,:,na], (Ly/(ny-1)*j)[:,:,na]), axis=2)
    vtx = np.reshape(v, (nx*ny,2))
    elt = np.reshape(p, (2*(nx-1)*(ny-1),3))
-   return vtx, elt 
+   return vtx, elt
+
+
+def local_mesh(nx,ny,Lx,Ly, j, J):
+    assert j < J
+    assert (ny - 1) % J == 0
+
+    ny = (ny - 1) // J + 1
+    Ly_start = Ly / J * j
+
+    vtx, elt = mesh(nx, ny, Lx, Ly)
+    vtx[:, 1] += Ly_start
+
+    return vtx, elt
+
+
+"""
+Returns beltj_phys, beltj_artf
+beltj_phys edges belonging to the physical boundary
+beltj_artf edges belonging to the artificial boundary
+
+Numbering of vertices is local, [0, nx * ny_loc)
+"""
+def local_boundary(nx, ny_glob, j, J):
+    assert j < J
+    assert (ny_glob - 1) % J == 0
+    ny = (ny_glob - 1) // J + 1
+
+    bottom = np.hstack((np.arange(0, nx - 1, 1)[:, na],
+                        np.arange(1, nx, 1)[:, na]))
+    top = np.hstack((np.arange(nx * (ny - 1), nx * ny - 1, 1)[:, na],
+                     np.arange(nx * (ny - 1) + 1, nx * ny, 1)[:, na]))
+    left = np.hstack((np.arange(0, nx * (ny - 1), nx)[:, na],
+                      np.arange(nx, nx * ny, nx)[:, na]))
+    right = np.hstack((np.arange(nx - 1, nx * (ny - 1), nx)[:, na],
+                       np.arange(2 * nx - 1, nx * ny, nx)[:, na]))
+
+    # TODO : Shift all indices up if global numbering is required
+
+    if j == 0:
+        beltj_phys = np.vstack((bottom, left, right))
+        beltj_artf = top
+    elif j == J - 1:
+        beltj_phys = np.vstack((top, left, right))
+        beltj_artf = bottom
+    else:
+        beltj_phys = np.vstack((left, right))
+        beltj_artf = np.vstack((top, bottom))
+
+    return beltj_phys, beltj_artf
+
+
+"""
+Restriction matrix from global vector x to local vector x_j
+"""
+def Rj_matrix(nx, ny_glob, j, J):
+    assert j < J
+    assert (ny_glob - 1) % J == 0
+    ny = ny_glob // J + 1
+
+    first_vertex_in_omega_j = nx * (ny - 1) * j
+    tot_vertex_in_omega_j = nx * ny
+
+    Rj = np.zeros((tot_vertex_in_omega_j, nx * ny_glob))
+
+    row = 0
+    col = first_vertex_in_omega_j
+    while row < Rj.shape[0]:
+        Rj[row, col] = 1
+        col += 1
+        row += 1
+
+    return Rj
+
+
+"""
+Maps a local solution to the artificial boundary
+"""
+def Bj_matrix(nx, ny_glob, j, J, beltj_artf):
+    assert (ny_glob - 1) % J == 0
+    assert j < J
+    ny = ny_glob // J + 1
+
+    # assume local numbering in beltj_artf
+    assert np.max(beltj_artf) < nx * ny
+
+    idx_to_keep = set()
+    for edge in beltj_artf:
+        idx_to_keep.add(edge[0])
+        idx_to_keep.add(edge[1])
+
+    indices_in_beltj = len(idx_to_keep)
+
+    Bj = np.zeros((nx * ny, indices_in_beltj))
+
+    row = 0
+    for idx in idx_to_keep:
+        Bj[row, idx] = 1
+        row += 1
+
+    row = 0
+    for idx in idx_to_keep:
+
+
+        row += 1
+
+
+"""
+Maps from global artificial skeleton to local skeleton
+"""
+def Cj_matrix(nx, ny_glob, j, J):
+    assert j < J
+
+    # assume components of vector on global skeleton are sorted
+    # each skeleton interface contains nx components
+
+    if j == 0:
+        idx_to_skip = 0
+    else:
+        idx_to_skip = (j - 1) * nx
+
+    if j == 0 or j == J - 1:
+        idx_to_keep = nx
+    else:
+        idx_to_keep = nx * 2
+
+    tot_idx = nx * (J - 1)
+    Cj = np.zeros((idx_to_keep, tot_idx))
+
+    row = 0
+    col = idx_to_skip
+    while row < idx_to_keep:
+        Cj[row, col] = 1
+
+        col += 1
+        row += 1
+
+    return Cj
 
 def boundary(nx, ny):
     bottom = np.hstack((np.arange(0,nx-1,1)[:,na],
@@ -98,10 +236,12 @@ def plot_mesh(vtx, elt, val=None, **kwargs):
     plt.axis('equal')
 
 ## Example resolution of model problem
+np.random.seed(6969)
 Lx = 1           # Length in x direction
 Ly = 2           # Length in y direction
-nx = 1 + Lx * 32 # Number of points in x direction
-ny = 1 + Ly * 32 # Number of points in y direction
+subdiv_per_unit_length = 32
+nx = 1 + Lx * subdiv_per_unit_length # Number of points in x direction
+ny = 1 + Ly * subdiv_per_unit_length # Number of points in y direction
 k = 16           # Wavenumber of the problem
 ns = 8           # Number of point sources + random position and weight below
 sp = [np.random.rand(3) * [Lx, Ly, 50.0] for _ in np.arange(ns)]

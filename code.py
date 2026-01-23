@@ -142,31 +142,55 @@ def Bj_matrix(nx, ny_glob, j, J, beltj_artf):
 Maps from global artificial skeleton to local skeleton
 """
 def Cj_matrix(nx, ny_glob, j, J):
-    assert j < J
+    """
+    Extract local interface unknowns for subdomain j from global skeleton
 
-    # assume components of vector on global skeleton are sorted
-    # each skeleton interface contains nx components
+    :param nx: number of points in x direction
+    :param ny_glob: global number of points in y direction
+    :param j: subdomain index (0 to J-1)
+    :param J: total number of subdomains
+    :return: Cj matrix that extracts local skeleton from global skeleton
+    """
+    assert 0 <= j < J
 
-    if j == 0:
-        idx_to_skip = 0
-    else:
-        idx_to_skip = (j - 1) * nx
+    global_size = 2 * nx * (J - 1)
 
-    if j == 0 or j == J - 1:
-        idx_to_keep = nx
-    else:
-        idx_to_keep = nx * 2
+    # Figure out which interfaces this subdomain has
+    has_bottom_interface = (j > 0)
+    has_top_interface = (j < J - 1)
 
-    tot_idx = nx * (J - 1)
-    Cj = np.zeros((idx_to_keep, tot_idx))
+    num_local_interfaces = has_bottom_interface + has_top_interface
+    local_size = num_local_interfaces * nx
 
-    row = 0
-    col = idx_to_skip
-    while row < idx_to_keep:
-        Cj[row, col] = 1
+    Cj = np.zeros((local_size, global_size))
 
-        col += 1
-        row += 1
+    local_offset = 0  # Where to write in the local vector
+
+    # Bottom interface (if it exists)
+    if has_bottom_interface:
+        interface_number = j - 1  # Interface between subdomain (j-1) and j
+
+        # Subdomain j is ABOVE this interface, so we want the "view from above"
+        # which is stored in the second half of this interface's global data
+        global_start = 2 * interface_number * nx + nx  # Second block
+
+        for i in range(nx):
+            Cj[local_offset + i, global_start + i] = 1
+
+        local_offset += nx
+
+    # Top interface (if it exists)
+    if has_top_interface:
+        interface_number = j  # Interface between subdomain j and (j+1)
+
+        # Subdomain j is BELOW this interface, so we want the "view from below"
+        # which is stored in the first half of this interface's global data
+        global_start = 2 * interface_number * nx  # First block
+
+        for i in range(nx):
+            Cj[local_offset + i, global_start + i] = 1
+
+        local_offset += nx
 
     return Cj
 
@@ -216,7 +240,7 @@ Return the linear operator that simulates the application of S to a global vecto
 """
 def S_operator(Aj, Bj, Tj, Cj, nx, J):
     Sj_fact = Sj_factorization(Aj, Tj, Bj)
-    vector_size = nx * (J - 1) # size of the vector of interface unknowns
+    vector_size = 2 * nx * (J - 1) # size of the vector of interface unknowns
 
     def matvec(x):
         x_loc = Cj @ x
@@ -224,7 +248,38 @@ def S_operator(Aj, Bj, Tj, Cj, nx, J):
         tmp = Bj.T @ Tj @ x_loc
         tmp_sol = Sj_fact.solve(tmp)
 
-        return np.eye(x_loc.size).dot(x_loc) + 2j * (Bj @ tmp_sol)
+        res_loc = x_loc + 2j * (Bj @ tmp_sol)
+
+        return Cj.T @ res_loc
+
+    return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
+
+
+"""
+Apply the Pi operator that exchanges information between neighboring subdomains
+For horizontal slab decomposition, this simply swaps values at shared interfaces
+"""
+def Pi_operator_with_swap(nx, J):
+    """
+    Each interface stores values from both neighboring subdomains
+    """
+    vector_size = 2 * nx * (J - 1)  # Each interface seen from both sides
+
+    def matvec(x):
+        result = np.zeros_like(x)
+
+        for interface_idx in range(J - 1):
+            # Each interface has 2*nx values (nx from each side)
+            idx1_start = 2 * interface_idx * nx
+            idx1_end = idx1_start + nx
+            idx2_start = idx1_end
+            idx2_end = idx2_start + nx
+
+            # Swap the two halves
+            result[idx1_start:idx1_end] = x[idx2_start:idx2_end]
+            result[idx2_start:idx2_end] = x[idx1_start:idx1_end]
+
+        return result
 
     return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
 

@@ -211,6 +211,24 @@ def bj_vector(vtxj, eltj, ps, wn_k):
     return bj
 
 
+"""
+Return the linear operator that simulates the application of S to a global vector x of interface unknowns
+"""
+def S_operator(Aj, Bj, Tj, Cj, nx, J):
+    Sj_fact = Sj_factorization(Aj, Tj, Bj)
+    vector_size = nx * (J - 1) # size of the vector of interface unknowns
+
+    def matvec(x):
+        x_loc = Cj @ x
+
+        tmp = Bj.T @ Tj @ x_loc
+        tmp_sol = Sj_fact.solve(tmp)
+
+        return np.eye(x_loc.size).dot(x_loc) + 2j * (Bj @ tmp_sol)
+
+    return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
+
+
 def boundary(nx, ny):
     bottom = np.hstack((np.arange(0,nx-1,1)[:,na],
                         np.arange(1,nx,1)[:,na]))
@@ -286,7 +304,7 @@ def plot_mesh(vtx, elt, val=None, **kwargs):
 np.random.seed(6969)
 Lx = 1           # Length in x direction
 Ly = 2           # Length in y direction
-subdiv_per_unit_length = 32
+subdiv_per_unit_length = 4
 nx = 1 + Lx * subdiv_per_unit_length # Number of points in x direction
 ny = 1 + Ly * subdiv_per_unit_length # Number of points in y direction
 k = 16           # Wavenumber of the problem

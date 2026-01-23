@@ -29,6 +29,16 @@ def mesh(nx,ny,Lx,Ly):
 
 
 def local_mesh(nx,ny,Lx,Ly, j, J):
+    """
+    Build a local mesh for the given subdomain
+    :param nx: global N_x
+    :param ny: global N_y
+    :param Lx: length of the global mesh in x
+    :param Ly: length of the global mesh in y
+    :param j:  index of the required subdomain
+    :param J:  total number of subdomains
+    :return:   vetices of the mesh (global coordinartes), adjeciency list for the vertices
+    """
     assert j < J
     assert (ny - 1) % J == 0
 
@@ -36,7 +46,7 @@ def local_mesh(nx,ny,Lx,Ly, j, J):
     Ly_start = Ly / J * j
 
     vtx, elt = mesh(nx, ny, Lx, Ly)
-    vtx[:, 1] += Ly_start
+    vtx[:, 1] = vtx[:, 1] / J + Ly_start
 
     return vtx, elt
 

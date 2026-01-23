@@ -170,6 +170,19 @@ def Cj_matrix(nx, ny_glob, j, J):
 
     return Cj
 
+
+"""
+Return the matrix Aj, defines the problem on the subdomain j
+"""
+def Aj_matrix(vtxj, eltj, belt_phys_j, wn_k):
+    Mj = mass(vtxj, eltj)
+    Mbj = mass(vtxj, belt_phys_j)
+    Kj = stiffness(vtxj, eltj)
+    Aj = Kj - wn_k ** 2 * Mj - 1j * wn_k * Mbj
+
+    return Aj
+
+
 def boundary(nx, ny):
     bottom = np.hstack((np.arange(0,nx-1,1)[:,na],
                         np.arange(1,nx,1)[:,na]))

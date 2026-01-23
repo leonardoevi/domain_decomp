@@ -68,11 +68,11 @@ def local_boundary(nx, ny_glob, j, J):
         beltj_phys = np.vstack((bottom, left, right))
         beltj_artf = top
     elif j == J - 1:
-        beltj_phys = np.vstack((top, left, right))
+        beltj_phys = np.vstack((left, right, top))
         beltj_artf = bottom
     else:
         beltj_phys = np.vstack((left, right))
-        beltj_artf = np.vstack((top, bottom))
+        beltj_artf = np.vstack((bottom, top))
 
     return beltj_phys, beltj_artf
 
@@ -118,18 +118,14 @@ def Bj_matrix(nx, ny_glob, j, J, beltj_artf):
 
     indices_in_beltj = len(idx_to_keep)
 
-    Bj = np.zeros((nx * ny, indices_in_beltj))
+    Bj = np.zeros((indices_in_beltj, nx * ny))
 
     row = 0
     for idx in idx_to_keep:
         Bj[row, idx] = 1
         row += 1
 
-    row = 0
-    for idx in idx_to_keep:
-
-
-        row += 1
+    return Bj
 
 
 """

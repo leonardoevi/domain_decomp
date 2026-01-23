@@ -183,6 +183,34 @@ def Aj_matrix(vtxj, eltj, belt_phys_j, wn_k):
     return Aj
 
 
+"""
+Return local transmission matrix i.e. local mass matrix scaled by wave number k
+"""
+def Tj_matrix(vtxj, beltj_artf, Bj, wn_k):
+    M_local = mass(vtxj, beltj_artf)
+    Tj = wn_k * (Bj @ M_local @ Bj.T)
+    return Tj
+
+
+"""
+Return local problem matrix Sj = Aj - i * Bj.T @ Tj @ Bj
+"""
+def Sj_factorization(Aj, Tj, Bj):
+    Sj = Aj - 1j * (Bj.T @ Tj @ Bj)
+    Sj_fact = spla.splu(csc_matrix(Sj))
+
+    return Sj_fact
+
+
+"""
+Assemble the local part of the vector RHS bj
+"""
+def bj_vector(vtxj, eltj, ps, wn_k):
+    Mj = mass(vtxj, eltj)
+    bj = Mj @ point_source(ps, wn_k)(vtx)
+    return bj
+
+
 def boundary(nx, ny):
     bottom = np.hstack((np.arange(0,nx-1,1)[:,na],
                         np.arange(1,nx,1)[:,na]))

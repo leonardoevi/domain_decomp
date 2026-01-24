@@ -255,6 +255,25 @@ def S_operator(Sj_fact, Bj, Tj, Cj, nx, J):
     return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
 
 
+def S_operator_global(nx, J, Bj_list, Tj_list, Cj_list, Sj_fact_list):
+    vector_size = 2 * nx * (J - 1)  # Each interface seen from both sides
+
+    def matvec(x):
+        result = np.zeros_like(x, dtype=np.complex128)
+
+        for j in range(J):
+            x_local_interface = Cj_list[j] @ x
+            x_local_full = Bj_list[j].T @ Tj_list[j] @ x_local_interface
+
+            y = Sj_fact_list[j].solve(x_local_full)
+            y_interface = x_local_interface + 2j * Bj_list[j] @ y
+            result += Cj_list[j].T @ y_interface
+
+        return result
+
+    return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
+
+
 """
 Apply the Pi operator that exchanges information between neighboring subdomains
 For horizontal slab decomposition, this simply swaps values at shared interfaces
@@ -313,6 +332,23 @@ def g_vector_global(Sj_fact, Bj, Cj, bj, pi_operator, J):
 
     return - 2j * g
 
+
+def fixed_point_global(omega, pp_0, gg, pi_op, ss_op, max_it=1000, tol=1e-6):
+
+    pp = pp_0
+
+    res_hist = []
+    res = tol * 2
+    it = 0
+    while res > tol and it < max_it:
+        dist = (gg - pp - pi_op.matvec(ss_op.matvec(pp)))
+        pp = pp + omega * dist
+
+        res = np.linalg.norm(dist)
+        res_hist.append(res)
+        it += 1
+
+    return pp, res_hist
 
 
 def boundary(nx, ny):
@@ -400,6 +436,9 @@ ns = 8  # Number of point sources + random position and weight below
 sp = [np.random.rand(3) * [Lx, Ly, 50.0] for _ in np.arange(ns)]
 J = 4   # number of subdomains
 
+# Fixed point relaxation parameter
+omega = 0.6969
+
 # Mesh assembly
 g_vtx, g_elt = mesh(nx, ny, Lx, Ly)
 g_belt = boundary(nx, ny)
@@ -475,3 +514,9 @@ else:
     pi_op = Pi_operator_with_swap(nx, J)
     gg = g_vector_global(Sj_fact, Bj, Cj, bj, pi_op, J)
 
+    ss_op = S_operator_global(nx, J, Bj, Tj, Cj, Sj_fact)
+    pp_0 = 0.6969 * np.ones_like(gg)
+    pp_n, res_hist = fixed_point_global(omega, pp_0, gg, pi_op, ss_op, max_it=5000)
+
+    plt.semilogy(res_hist)
+    plt.show()

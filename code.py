@@ -293,6 +293,28 @@ def g_vector(Sj_fact, Bj, Cj, bj, pi_operator):
     return -2j * pi_operator.matvec(sigma_sol)
 
 
+"""
+This function is called by a single process and requires the local matrices of all subdomains
+"""
+def g_vector_global(Sj_fact, Bj, Cj, bj, pi_operator, J):
+
+    g = None
+
+    for j in range(J):
+        tmp = Sj_fact[j].solve(bj[j])
+        tmp = Bj[j] @ tmp
+
+        if g is None:
+            g = tmp
+        else:
+            g = np.hstack((g, tmp))
+
+    g = pi_operator.matvec(g)
+
+    return - 2j * g
+
+
+
 def boundary(nx, ny):
     bottom = np.hstack((np.arange(0,nx-1,1)[:,na],
                         np.arange(1,nx,1)[:,na]))
@@ -346,7 +368,7 @@ def stiffness(vtx, elt):
            K += csr_matrix((val, (row, col)), shape=(nv, nv))
     return K
 
-def point_source(sp, k):    
+def point_source(sp, k):
     def ps(x):
         v = np.zeros(np.size(x,0), float)
         for s in sp:
@@ -421,12 +443,11 @@ if global_sol:
 else:
     Aj = []         # List of local problem matrices
     bj = []         # List of local problem rhs
-    Bj = []         # List of restriction matrices
+    Bj = []         # List of artificial boundaries matrices
     Tj = []         # List of transmission matrices
-
-    R = None
-
-    uj = []
+    Cj = []         # List of Cj matrices
+    Rj = []         # List of restriction matrices
+    Sj_fact = []    # List of problem fact
 
     for j in range(J):
         # Local mesh
@@ -434,41 +455,23 @@ else:
         l_phis, l_art = local_boundary(nx, ny, j, J)
         l_gamma = np.vstack((l_phis, l_art))
 
-        # Mass(Omega), Mass(dOmega), Stifness(Omega)
-        l_M = mass(l_vtx, l_elt)
-        l_Mb = mass(l_vtx, l_gamma)
-        l_K = stiffness(l_vtx, l_elt)
+        l_A = Aj_matrix(l_vtx, l_elt, l_phis, k)
+        Aj.append(l_A)
 
-        # System assembly
-        l_A = l_K - k ** 2 * l_M - 1j * k * l_Mb  # matrix of linear system
-        l_b = l_M @ point_source(sp, k)(l_vtx)  # linear system RHS (source term)
-        l_x = spla.spsolve(l_A, l_b)  # solution of linear system via direct solver
+        l_B = Bj_matrix(nx, ny, j, J, l_art)
+        Bj.append(l_B)
 
-        # Append local solution
-        uj.append(l_x)
+        Cj.append(Cj_matrix(nx, ny, j, J))
+        Rj.append(Rj_matrix(nx, ny, j, J))
 
-        # Compute local restriction matrix
-        Rj = Rj_matrix(nx, ny, j, J)
-        if R is None:
-            R = Rj.T
-        else:
-            R = np.hstack((R, Rj.T))
+        l_T = Tj_matrix(l_vtx, l_art, l_B, k)
+        Tj.append(l_T)
 
-    # Compute R matrix as defined in paper
-    R = R.T
+        bj.append(bj_vector(l_vtx, l_elt, sp, k))
 
-    # Assemble global solution in V(S)
-    u_glob = uj[0]
-    for j in range(1, J):
-        u_glob = np.hstack((u_glob, uj[j]))
+        l_S_fact = Sj_factorization(l_A, l_T, l_B)
+        Sj_fact.append(l_S_fact)
 
-    # Restrict global solution to V(Omega)
-    u_glob = R.T @ u_glob
+    pi_op = Pi_operator_with_swap(nx, J)
+    gg = g_vector_global(Sj_fact, Bj, Cj, bj, pi_op, J)
 
-    # Print global solution, computed independently on each subdomain
-    plot_mesh(g_vtx, g_elt, np.real(u_glob))
-    plt.colorbar()
-    plt.show()
-    plot_mesh(g_vtx, g_elt, np.abs(u_glob))
-    plt.colorbar()
-    plt.show()

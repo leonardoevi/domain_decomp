@@ -12,6 +12,9 @@ import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 
 
+global_sol = False
+
+
 def mesh(nx,ny,Lx,Ly):
    i = np.arange(0,nx)[na,:] * np.ones((ny,1), np.int64)
    j = np.arange(0,ny)[:,na] * np.ones((1,nx), np.int64)
@@ -362,6 +365,7 @@ def plot_mesh(vtx, elt, val=None, **kwargs):
     plt.axis('equal')
 
 
+
 # Problem parameters
 np.random.seed(6969)
 Lx = 1  # Length in x direction
@@ -372,41 +376,99 @@ ny = 1 + Ly * subdiv_per_unit_length  # Number of points in y direction
 k = 16  # Wavenumber of the problem
 ns = 8  # Number of point sources + random position and weight below
 sp = [np.random.rand(3) * [Lx, Ly, 50.0] for _ in np.arange(ns)]
+J = 4   # number of subdomains
 
 # Mesh assembly
 g_vtx, g_elt = mesh(nx, ny, Lx, Ly)
 g_belt = boundary(nx, ny)
 
-# Mass(Omega), Mass(dOmega), Stifness(Omega)
-g_M = mass(g_vtx, g_elt)
-g_Mb = mass(g_vtx, g_belt)
-g_K = stiffness(g_vtx, g_elt)
 
-# System assembly
-g_A = g_K - k ** 2 * g_M - 1j * k * g_Mb    # matrix of linear system
-g_b = g_M @ point_source(sp, k)(g_vtx)      # linear system RHS (source term)
-g_x = spla.spsolve(g_A, g_b)                # solution of linear system via direct solver
+if global_sol:
+    # Mass(Omega), Mass(dOmega), Stifness(Omega)
+    g_M = mass(g_vtx, g_elt)
+    g_Mb = mass(g_vtx, g_belt)
+    g_K = stiffness(g_vtx, g_elt)
 
-# GMRES
-residuals = [] # storage of GMRES residual history
+    # System assembly
+    g_A = g_K - k ** 2 * g_M - 1j * k * g_Mb    # matrix of linear system
+    g_b = g_M @ point_source(sp, k)(g_vtx)      # linear system RHS (source term)
+    g_x = spla.spsolve(g_A, g_b)                # solution of linear system via direct solver
 
-
-def callback(x):
-    residuals.append(x)
+    # GMRES
+    residuals = []                              # storage of GMRES residual history
 
 
-g_y, _ = spla.gmres(g_A, g_b, rtol=1e-12, callback=callback, callback_type='pr_norm', maxiter=200)
-print("Total number of GMRES iterations = ", len(residuals))
-print("Direct vs GMRES error            = ", la.norm(g_y - g_x))
+    def callback(x):
+        residuals.append(x)
 
-# Plots
-plot_mesh(g_vtx, g_elt) # slow for fine meshes
-plt.show()
-plot_mesh(g_vtx, g_elt, np.real(g_x))
-plt.colorbar()
-plt.show()
-plot_mesh(g_vtx, g_elt, np.abs(g_x))
-plt.colorbar()
-plt.show()
-plt.semilogy(residuals)
-plt.show()
+
+    g_y, _ = spla.gmres(g_A, g_b, rtol=1e-12, callback=callback, callback_type='pr_norm', maxiter=200)
+    print("Total number of GMRES iterations = ", len(residuals))
+    print("Direct vs GMRES error            = ", la.norm(g_y - g_x))
+
+    # Plots
+    plot_mesh(g_vtx, g_elt)
+    plt.show()
+    plot_mesh(g_vtx, g_elt, np.real(g_x))
+    plt.colorbar()
+    plt.show()
+    plot_mesh(g_vtx, g_elt, np.abs(g_x))
+    plt.colorbar()
+    plt.show()
+    plt.semilogy(residuals)
+    plt.show()
+
+else:
+    Aj = []         # List of local problem matrices
+    bj = []         # List of local problem rhs
+    Bj = []         # List of restriction matrices
+    Tj = []         # List of transmission matrices
+
+    R = None
+
+    uj = []
+
+    for j in range(J):
+        # Local mesh
+        l_vtx, l_elt = local_mesh(nx, ny, Lx, Ly, j, J)
+        l_phis, l_art = local_boundary(nx, ny, j, J)
+        l_gamma = np.vstack((l_phis, l_art))
+
+        # Mass(Omega), Mass(dOmega), Stifness(Omega)
+        l_M = mass(l_vtx, l_elt)
+        l_Mb = mass(l_vtx, l_gamma)
+        l_K = stiffness(l_vtx, l_elt)
+
+        # System assembly
+        l_A = l_K - k ** 2 * l_M - 1j * k * l_Mb  # matrix of linear system
+        l_b = l_M @ point_source(sp, k)(l_vtx)  # linear system RHS (source term)
+        l_x = spla.spsolve(l_A, l_b)  # solution of linear system via direct solver
+
+        # Append local solution
+        uj.append(l_x)
+
+        # Compute local restriction matrix
+        Rj = Rj_matrix(nx, ny, j, J)
+        if R is None:
+            R = Rj.T
+        else:
+            R = np.hstack((R, Rj.T))
+
+    # Compute R matrix as defined in paper
+    R = R.T
+
+    # Assemble global solution in V(S)
+    u_glob = uj[0]
+    for j in range(1, J):
+        u_glob = np.hstack((u_glob, uj[j]))
+
+    # Restrict global solution to V(Omega)
+    u_glob = R.T @ u_glob
+
+    # Print global solution, computed independently on each subdomain
+    plot_mesh(g_vtx, g_elt, np.real(u_glob))
+    plt.colorbar()
+    plt.show()
+    plot_mesh(g_vtx, g_elt, np.abs(u_glob))
+    plt.colorbar()
+    plt.show()

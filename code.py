@@ -72,8 +72,6 @@ def local_boundary(nx, ny_glob, j, J):
     right = np.hstack((np.arange(nx - 1, nx * (ny - 1), nx)[:, na],
                        np.arange(2 * nx - 1, nx * ny, nx)[:, na]))
 
-    # TODO : Shift all indices up if global numbering is required
-
     if j == 0:
         beltj_phys = np.vstack((bottom, left, right))
         beltj_artf = top
@@ -231,15 +229,14 @@ Assemble the local part of the vector RHS bj
 """
 def bj_vector(vtxj, eltj, ps, wn_k):
     Mj = mass(vtxj, eltj)
-    bj = Mj @ point_source(ps, wn_k)(vtx)
+    bj = Mj @ point_source(ps, wn_k)(vtxj)
     return bj
 
 
 """
 Return the linear operator that simulates the application of S to a global vector x of interface unknowns
 """
-def S_operator(Aj, Bj, Tj, Cj, nx, J):
-    Sj_fact = Sj_factorization(Aj, Tj, Bj)
+def S_operator(Sj_fact, Bj, Tj, Cj, nx, J):
     vector_size = 2 * nx * (J - 1) # size of the vector of interface unknowns
 
     def matvec(x):
@@ -282,6 +279,15 @@ def Pi_operator_with_swap(nx, J):
         return result
 
     return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
+
+
+def g_vector(Sj_fact, Bj, Cj, bj, pi_operator):
+    tmp_sol = Sj_fact.solve(bj)
+    sigma_j_sol = Bj @ tmp_sol
+
+    sigma_sol = Cj.T @ sigma_j_sol
+
+    return -2j * pi_operator.matvec(sigma_sol)
 
 
 def boundary(nx, ny):
@@ -355,40 +361,43 @@ def plot_mesh(vtx, elt, val=None, **kwargs):
                       cmap=cm.jet, **kwargs)
     plt.axis('equal')
 
-## Example resolution of model problem
+
+# Problem parameters
 np.random.seed(6969)
-Lx = 1           # Length in x direction
-Ly = 2           # Length in y direction
-subdiv_per_unit_length = 4
-nx = 1 + Lx * subdiv_per_unit_length # Number of points in x direction
-ny = 1 + Ly * subdiv_per_unit_length # Number of points in y direction
-k = 16           # Wavenumber of the problem
-ns = 8           # Number of point sources + random position and weight below
+Lx = 1  # Length in x direction
+Ly = 2  # Length in y direction
+subdiv_per_unit_length = 32
+nx = 1 + Lx * subdiv_per_unit_length  # Number of points in x direction
+ny = 1 + Ly * subdiv_per_unit_length  # Number of points in y direction
+k = 16  # Wavenumber of the problem
+ns = 8  # Number of point sources + random position and weight below
 sp = [np.random.rand(3) * [Lx, Ly, 50.0] for _ in np.arange(ns)]
-vtx, elt = mesh(nx, ny, Lx, Ly)
-belt = boundary(nx, ny)
-M = mass(vtx, elt)
-Mb = mass(vtx, belt)
-K = stiffness(vtx, elt)
-A = K - k**2 * M - 1j*k*Mb      # matrix of linear system 
-b = M @ point_source(sp,k)(vtx) # linear system RHS (source term)
-x = spla.spsolve(A, b)          # solution of linear system via direct solver
+
+# Mesh assembly
+g_vtx, g_elt = mesh(nx, ny, Lx, Ly)
+g_belt = boundary(nx, ny)
+g_M = mass(g_vtx, g_elt)
+g_Mb = mass(g_vtx, g_belt)
+g_K = stiffness(g_vtx, g_elt)
+g_A = g_K - k ** 2 * g_M - 1j * k * g_Mb      # matrix of linear system
+g_b = g_M @ point_source(sp, k)(g_vtx) # linear system RHS (source term)
+g_x = spla.spsolve(g_A, g_b)          # solution of linear system via direct solver
 
 # GMRES
 residuals = [] # storage of GMRES residual history
 def callback(x):
     residuals.append(x)
-y, _ = spla.gmres(A, b, rtol=1e-12, callback=callback, callback_type='pr_norm', maxiter=200)
+y, _ = spla.gmres(g_A, g_b, rtol=1e-12, callback=callback, callback_type='pr_norm', maxiter=200)
 print("Total number of GMRES iterations = ", len(residuals))
-print("Direct vs GMRES error            = ", la.norm(y - x))
+print("Direct vs GMRES error            = ", la.norm(y - g_x))
 
 # Plots
-plot_mesh(vtx, elt) # slow for fine meshes
+plot_mesh(g_vtx, g_elt) # slow for fine meshes
 plt.show()
-plot_mesh(vtx, elt, np.real(x))
+plot_mesh(g_vtx, g_elt, np.real(g_x))
 plt.colorbar()
 plt.show()
-plot_mesh(vtx, elt, np.abs(x))
+plot_mesh(g_vtx, g_elt, np.abs(g_x))
 plt.colorbar()
 plt.show()
 plt.semilogy(residuals)

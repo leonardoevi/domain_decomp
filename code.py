@@ -376,20 +376,28 @@ sp = [np.random.rand(3) * [Lx, Ly, 50.0] for _ in np.arange(ns)]
 # Mesh assembly
 g_vtx, g_elt = mesh(nx, ny, Lx, Ly)
 g_belt = boundary(nx, ny)
+
+# Mass(Omega), Mass(dOmega), Stifness(Omega)
 g_M = mass(g_vtx, g_elt)
 g_Mb = mass(g_vtx, g_belt)
 g_K = stiffness(g_vtx, g_elt)
-g_A = g_K - k ** 2 * g_M - 1j * k * g_Mb      # matrix of linear system
-g_b = g_M @ point_source(sp, k)(g_vtx) # linear system RHS (source term)
-g_x = spla.spsolve(g_A, g_b)          # solution of linear system via direct solver
+
+# System assembly
+g_A = g_K - k ** 2 * g_M - 1j * k * g_Mb    # matrix of linear system
+g_b = g_M @ point_source(sp, k)(g_vtx)      # linear system RHS (source term)
+g_x = spla.spsolve(g_A, g_b)                # solution of linear system via direct solver
 
 # GMRES
 residuals = [] # storage of GMRES residual history
+
+
 def callback(x):
     residuals.append(x)
-y, _ = spla.gmres(g_A, g_b, rtol=1e-12, callback=callback, callback_type='pr_norm', maxiter=200)
+
+
+g_y, _ = spla.gmres(g_A, g_b, rtol=1e-12, callback=callback, callback_type='pr_norm', maxiter=200)
 print("Total number of GMRES iterations = ", len(residuals))
-print("Direct vs GMRES error            = ", la.norm(y - g_x))
+print("Direct vs GMRES error            = ", la.norm(g_y - g_x))
 
 # Plots
 plot_mesh(g_vtx, g_elt) # slow for fine meshes

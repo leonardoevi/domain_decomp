@@ -122,11 +122,7 @@ def Bj_matrix(nx, ny_glob, j, J, beltj_artf):
     # assume local numbering in beltj_artf
     assert np.max(beltj_artf) < nx * ny
 
-    idx_to_keep = set()
-    for edge in beltj_artf:
-        idx_to_keep.add(edge[0])
-        idx_to_keep.add(edge[1])
-
+    idx_to_keep = np.unique(beltj_artf)
     indices_in_beltj = len(idx_to_keep)
 
     Bj = np.zeros((indices_in_beltj, nx * ny))
@@ -439,7 +435,7 @@ def plot_mesh(vtx, elt, val=None, **kwargs):
 
 
 # Problem parameters
-np.random.seed(3434)
+np.random.seed(6969)
 Lx = 1  # Length in x direction
 Ly = 2  # Length in y direction
 subdiv_per_unit_length = 32
@@ -547,6 +543,7 @@ else:
 
     uu = from_pp_to_uu(Sj_fact, Bj, Cj, Tj, bj, pp_n, J)
 
+    # TODO : Avoid doing this
     Rt_uu = R.T @ uu
     d = np.sum(R * R, axis=0)  # diagonal of R.T @ R
     u = Rt_uu / d  # elementwise division
@@ -573,7 +570,6 @@ else:
         res_hist_gmres.append(x)
     pp, _ = spla.gmres(system_op, gg, atol=1e-8, restart=50, maxiter=500, callback=callback, callback_type='pr_norm')
 
-    print(len(res_hist_gmres))
     plt.semilogy(res_hist_gmres)
     plt.show()
 

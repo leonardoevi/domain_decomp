@@ -266,10 +266,10 @@ def S_operator_global(nx, J, Bj_list, Tj_list, Cj_list, Sj_fact_list):
             x_local_full = Bj_list[j].T @ Tj_list[j] @ x_local_interface
 
             y = Sj_fact_list[j].solve(x_local_full)
-            y_interface = x_local_interface + 2j * Bj_list[j] @ y
+            y_interface = 2j * Bj_list[j] @ y
             result += Cj_list[j].T @ y_interface
 
-        return result
+        return result + x
 
     return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
 
@@ -331,6 +331,20 @@ def g_vector_global(Sj_fact, Bj, Cj, bj, pi_operator, J):
     g = pi_operator.matvec(g)
 
     return - 2j * g
+
+
+def from_pp_to_uu(Sj_fact, Bj, Cj, Tj, bj, pp, J):
+    uu = None
+
+    for j in range(J):
+        l_u = Sj_fact[j].solve(Bj[j].T @ Tj[j] @ (Cj[j] @ pp) + bj[j])
+
+        if uu is None:
+            uu = l_u
+        else:
+            uu = np.hstack((uu, l_u))
+
+    return uu
 
 
 def fixed_point_global(omega, pp_0, gg, pi_op, ss_op, max_it=1000, tol=1e-6):
@@ -425,7 +439,7 @@ def plot_mesh(vtx, elt, val=None, **kwargs):
 
 
 # Problem parameters
-np.random.seed(6969)
+np.random.seed(3434)
 Lx = 1  # Length in x direction
 Ly = 2  # Length in y direction
 subdiv_per_unit_length = 32
@@ -488,11 +502,12 @@ else:
     Rj = []         # List of restriction matrices
     Sj_fact = []    # List of problem fact
 
+    R = None        # Full matrix of restrictions
+
     for j in range(J):
         # Local mesh
         l_vtx, l_elt = local_mesh(nx, ny, Lx, Ly, j, J)
         l_phis, l_art = local_boundary(nx, ny, j, J)
-        l_gamma = np.vstack((l_phis, l_art))
 
         l_A = Aj_matrix(l_vtx, l_elt, l_phis, k)
         Aj.append(l_A)
@@ -501,7 +516,9 @@ else:
         Bj.append(l_B)
 
         Cj.append(Cj_matrix(nx, ny, j, J))
-        Rj.append(Rj_matrix(nx, ny, j, J))
+
+        l_R = Rj_matrix(nx, ny, j, J)
+        Rj.append(l_R)
 
         l_T = Tj_matrix(l_vtx, l_art, l_B, k)
         Tj.append(l_T)
@@ -511,12 +528,65 @@ else:
         l_S_fact = Sj_factorization(l_A, l_T, l_B)
         Sj_fact.append(l_S_fact)
 
+
+        # Compute local restriction matrix
+        if R is None:
+            R = l_R.T
+        else:
+            R = np.hstack((R, l_R.T))
+
+    # Compute R matrix as defined in paper
+    R = R.T
+
     pi_op = Pi_operator_with_swap(nx, J)
     gg = g_vector_global(Sj_fact, Bj, Cj, bj, pi_op, J)
 
     ss_op = S_operator_global(nx, J, Bj, Tj, Cj, Sj_fact)
     pp_0 = 0.6969 * np.ones_like(gg)
-    pp_n, res_hist = fixed_point_global(omega, pp_0, gg, pi_op, ss_op, max_it=5000)
+    pp_n, res_hist_fixed_point = fixed_point_global(omega, pp_0, gg, pi_op, ss_op, max_it=5000)
 
-    plt.semilogy(res_hist)
+    uu = from_pp_to_uu(Sj_fact, Bj, Cj, Tj, bj, pp_n, J)
+
+    Rt_uu = R.T @ uu
+    d = np.sum(R * R, axis=0)  # diagonal of R.T @ R
+    u = Rt_uu / d  # elementwise division
+
+    plt.semilogy(res_hist_fixed_point)
+    plt.show()
+
+    plot_mesh(g_vtx, g_elt, np.real(u))
+    plt.colorbar()
+    plt.show()
+    plot_mesh(g_vtx, g_elt, np.abs(u))
+    plt.colorbar()
+    plt.show()
+
+    def I_PI_S_op(nx, J, pi_operator, ss_operator):
+        vector_size = 2 * nx * (J - 1)
+        def matvec(x):
+            return x + pi_operator.matvec(ss_operator.matvec(x))
+        return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
+
+    system_op = I_PI_S_op(nx, J, pi_op, ss_op)
+    res_hist_gmres = []
+    def callback(x):
+        res_hist_gmres.append(x)
+    pp, _ = spla.gmres(system_op, gg, atol=1e-8, restart=50, maxiter=500, callback=callback, callback_type='pr_norm')
+
+    print(len(res_hist_gmres))
+    plt.semilogy(res_hist_gmres)
+    plt.show()
+
+    uu = from_pp_to_uu(Sj_fact, Bj, Cj, Tj, bj, pp, J)
+
+    Rt_uu = R.T @ uu
+    d = np.sum(R * R, axis=0)   # diagonal of R.T @ R
+    u = Rt_uu / d               # elementwise division
+
+    # Visualize solution
+    plot_mesh(g_vtx, g_elt, np.real(u))
+    plt.colorbar()
+    plt.show()
+    plot_mesh(g_vtx, g_elt, np.abs(u))
+    plt.colorbar()
     plt.show()

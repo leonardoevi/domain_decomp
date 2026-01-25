@@ -235,22 +235,6 @@ def bj_vector(vtxj, eltj, ps, wn_k):
 """
 Return the linear operator that simulates the application of S to a global vector x of interface unknowns
 """
-def S_operator(Sj_fact, Bj, Tj, Cj, nx, J):
-    vector_size = 2 * nx * (J - 1) # size of the vector of interface unknowns
-
-    def matvec(x):
-        x_loc = Cj @ x
-
-        tmp = Bj.T @ Tj @ x_loc
-        tmp_sol = Sj_fact.solve(tmp)
-
-        res_loc = x_loc + 2j * (Bj @ tmp_sol)
-
-        return Cj.T @ res_loc
-
-    return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
-
-
 def S_operator_global(nx, J, Bj_list, Tj_list, Cj_list, Sj_fact_list):
     vector_size = 2 * nx * (J - 1)  # Each interface seen from both sides
 
@@ -274,7 +258,7 @@ def S_operator_global(nx, J, Bj_list, Tj_list, Cj_list, Sj_fact_list):
 Apply the Pi operator that exchanges information between neighboring subdomains
 For horizontal slab decomposition, this simply swaps values at shared interfaces
 """
-def Pi_operator_with_swap(nx, J):
+def Pi_operator_global(nx, J):
     """
     Each interface stores values from both neighboring subdomains
     """
@@ -297,15 +281,6 @@ def Pi_operator_with_swap(nx, J):
         return result
 
     return spla.LinearOperator((vector_size, vector_size), matvec=matvec)
-
-
-def g_vector(Sj_fact, Bj, Cj, bj, pi_operator):
-    tmp_sol = Sj_fact.solve(bj)
-    sigma_j_sol = Bj @ tmp_sol
-
-    sigma_sol = Cj.T @ sigma_j_sol
-
-    return -2j * pi_operator.matvec(sigma_sol)
 
 
 """
@@ -534,7 +509,7 @@ else:
     # Compute R matrix as defined in paper
     R = R.T
 
-    pi_op = Pi_operator_with_swap(nx, J)
+    pi_op = Pi_operator_global(nx, J)
     gg = g_vector_global(Sj_fact, Bj, Cj, bj, pi_op, J)
 
     ss_op = S_operator_global(nx, J, Bj, Tj, Cj, Sj_fact)

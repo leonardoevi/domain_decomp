@@ -501,9 +501,13 @@ if rank == 0:
     d = np.sum(R * R, axis=0)  # diagonal of R.T @ R
     u = Rt_uu / d
 
+plot = True
 if rank == 0:
     print(f"Fixed point method iterations: {len(res_hist_fixed_point)}")
     print(f"Final residual: {res_hist_fixed_point[-1]}")
+
+    if not plot:
+        exit()
 
     plt.semilogy(res_hist_fixed_point)
     plt.show()

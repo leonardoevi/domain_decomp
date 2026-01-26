@@ -309,20 +309,38 @@ def from_pj_to_uj(Sj_fact, Bj, Tj, bj, pj):
     return uj
 
 
-def fixed_point_parallel(omega, pj_0, gj, pi_op, ss_op, max_it=1000, tol=1e-6):
-
-    pj = pj_0
-
-    res_hist = []
-    res = tol * 2
+def fixed_point_parallel(omega, pj_0, gj, pi_op, ss_op, max_it=5000, tol=1e-8, check_every=5):
+    pj = pj_0.copy()
     it = 0
-    while res > tol and it < max_it:
-        dist = (gj - pj - pi_op.matvec(ss_op.matvec(pj)))
-        pj = pj + omega * dist
+    converged = False
+    res_hist = []
 
-        #res = np.linalg.norm(dist)
-        #res_hist.append(res)
+    while it < max_it and not converged:
+        # Fixed-point update
+        dist = gj - pj - pi_op.matvec(ss_op.matvec(pj))
+        pj += omega * dist
         it += 1
+
+        # Periodic convergence check
+        if it % check_every == 0:
+            # Local contribution to residual (for complex valued vector)
+            local_res_sq = np.vdot(dist, dist).real
+            assert np.vdot(dist, dist).imag < 1e-12     # make sure the complex part is 0
+
+            # Reduce to rank 0
+            global_res_sq = comm.reduce(
+                local_res_sq, op=MPI.SUM, root=0,
+            )
+
+            if rank == 0:
+                global_res = np.sqrt(global_res_sq)
+                res_hist += ([global_res] * check_every)
+                converged = global_res <= tol
+            else:
+                converged = None
+
+            # Broadcast termination flag
+            converged = comm.bcast(converged, root=0)
 
     return pj, res_hist
 
@@ -401,7 +419,7 @@ def plot_mesh(vtx, elt, val=None, **kwargs):
 
 
 # Problem parameters
-np.random.seed(6969)
+np.random.seed()
 Lx = 1  # Length in x direction
 Ly = 2  # Length in y direction
 subdiv_per_unit_length = 32
@@ -484,6 +502,9 @@ if rank == 0:
     u = Rt_uu / d
 
 if rank == 0:
+    print(f"Fixed point method iterations: {len(res_hist_fixed_point)}")
+    print(f"Final residual: {res_hist_fixed_point[-1]}")
+
     plt.semilogy(res_hist_fixed_point)
     plt.show()
 

@@ -1,5 +1,6 @@
 #! /usr/bin/python3
 from math import pi
+import os
 
 import numpy as np
 na = np.newaxis
@@ -397,7 +398,19 @@ def point_source(sp, k):
         return v
     return ps 
 
-def plot_mesh(vtx, elt, val=None, **kwargs):
+def plot_mesh(vtx, elt, val=None, title=None, xlabel=None, ylabel=None, filename=None, **kwargs):
+    """
+    Plot mesh with optional colormap and save to file.
+    
+    :param vtx: vertices
+    :param elt: elements
+    :param val: values to plot (if None, just plot mesh)
+    :param title: title of the plot
+    :param xlabel: label for x-axis
+    :param ylabel: label for y-axis
+    :param filename: filename to save (without extension), saved in plots/ folder
+    :param kwargs: additional arguments passed to triplot/tripcolor
+    """
     trig = mtri.Triangulation(vtx[:,0], vtx[:,1], elt)
     if val is None:
         plt.triplot(trig, **kwargs)
@@ -406,6 +419,52 @@ def plot_mesh(vtx, elt, val=None, **kwargs):
                       shading='gouraud',
                       cmap=cm.jet, **kwargs)
     plt.axis('equal')
+    
+    if title is not None:
+        plt.title(title)
+    if xlabel is not None:
+        plt.xlabel(xlabel)
+    if ylabel is not None:
+        plt.ylabel(ylabel)
+    
+    if filename is not None:
+        os.makedirs('plots', exist_ok=True)
+        filepath = f'plots/{filename}.png'
+        plt.savefig(filepath, dpi=150, bbox_inches='tight')
+        plt.close()
+    else:
+        plt.show()
+
+
+def plot_residuals(residuals, title=None, xlabel=None, ylabel=None, filename=None, **kwargs):
+    """
+    Plot residuals on a semilogy scale and save to file.
+    
+    :param residuals: array of residual values
+    :param title: title of the plot
+    :param xlabel: label for x-axis
+    :param ylabel: label for y-axis
+    :param filename: filename to save (without extension), saved in plots/ folder
+    :param kwargs: additional arguments passed to semilogy
+    """
+    plt.semilogy(residuals, **kwargs)
+    
+    if title is not None:
+        plt.title(title)
+    if xlabel is not None:
+        plt.xlabel(xlabel)
+    if ylabel is not None:
+        plt.ylabel(ylabel)
+    else:
+        plt.ylabel('Residual Norm')
+    
+    if filename is not None:
+        os.makedirs('plots', exist_ok=True)
+        filepath = f'plots/{filename}.png'
+        plt.savefig(filepath, dpi=150, bbox_inches='tight')
+        plt.close()
+    else:
+        plt.show()
 
 
 
@@ -453,16 +512,10 @@ if global_sol:
     print("Direct vs GMRES error            = ", la.norm(g_y - g_x))
 
     # Plots
-    plot_mesh(g_vtx, g_elt)
-    plt.show()
-    plot_mesh(g_vtx, g_elt, np.real(g_x))
-    plt.colorbar()
-    plt.show()
-    plot_mesh(g_vtx, g_elt, np.abs(g_x))
-    plt.colorbar()
-    plt.show()
-    plt.semilogy(residuals)
-    plt.show()
+    plot_mesh(g_vtx, g_elt, title='Mesh', filename='global_mesh')
+    plot_mesh(g_vtx, g_elt, np.real(g_x), title='Solution - Real Part - Direct Solver', xlabel='x', ylabel='y', filename='u_real_direct')
+    plot_mesh(g_vtx, g_elt, np.abs(g_x), title='Solution - Magnitude - Direct Solver', xlabel='x', ylabel='y', filename='u_abs_direct')
+    plot_residuals(residuals, title='GMRES Convergence', xlabel='Iteration', ylabel='Residual Norm', filename='gmres_residuals')
 
 else:
     Aj = []         # List of local problem matrices
@@ -514,24 +567,22 @@ else:
 
     ss_op = S_operator_global(nx, J, Bj, Tj, Cj, Sj_fact)
     pp_0 = 0.6969 * np.ones_like(gg)
+
+    ######################### Fixed Point Iteration #########################
+
     pp_n, res_hist_fixed_point = fixed_point_global(omega, pp_0, gg, pi_op, ss_op, max_it=5000)
 
     uu = from_pp_to_uu(Sj_fact, Bj, Cj, Tj, bj, pp_n, J)
 
-    # TODO : Avoid doing this
     Rt_uu = R.T @ uu
     d = np.sum(R * R, axis=0)  # diagonal of R.T @ R
     u = Rt_uu / d  # elementwise division
 
-    plt.semilogy(res_hist_fixed_point)
-    plt.show()
+    plot_residuals(res_hist_fixed_point, title='Fixed Point Convergence - DD', xlabel='Iteration', ylabel='Residual Norm', filename='DD_fixed_point_residuals')
+    plot_mesh(g_vtx, g_elt, np.real(u), title='Fixed Point Solution - Real Part - DD', xlabel='x', ylabel='y', filename='DD_fixed_point_u_real')
+    plot_mesh(g_vtx, g_elt, np.abs(u), title='Fixed Point Solution - Magnitude - DD', xlabel='x', ylabel='y', filename='DD_fixed_point_u_abs')
 
-    plot_mesh(g_vtx, g_elt, np.real(u))
-    plt.colorbar()
-    plt.show()
-    plot_mesh(g_vtx, g_elt, np.abs(u))
-    plt.colorbar()
-    plt.show()
+    ######################### GMRES Solver #########################
 
     def I_PI_S_op(nx, J, pi_operator, ss_operator):
         vector_size = 2 * nx * (J - 1)
@@ -543,10 +594,7 @@ else:
     res_hist_gmres = []
     def callback(x):
         res_hist_gmres.append(x)
-    pp, _ = spla.gmres(system_op, gg, atol=1e-8, restart=50, maxiter=500, callback=callback, callback_type='pr_norm')
-
-    plt.semilogy(res_hist_gmres)
-    plt.show()
+    pp, _ = spla.gmres(system_op, gg, rtol=1e-12, callback=callback, callback_type='pr_norm', maxiter=200)
 
     uu = from_pp_to_uu(Sj_fact, Bj, Cj, Tj, bj, pp, J)
 
@@ -554,10 +602,8 @@ else:
     d = np.sum(R * R, axis=0)   # diagonal of R.T @ R
     u = Rt_uu / d               # elementwise division
 
-    # Visualize solution
-    plot_mesh(g_vtx, g_elt, np.real(u))
-    plt.colorbar()
-    plt.show()
-    plot_mesh(g_vtx, g_elt, np.abs(u))
-    plt.colorbar()
-    plt.show()
+    # Visualize solution and residuals
+    plot_residuals(res_hist_gmres, title='GMRES Convergence - DD', xlabel='Iteration', ylabel='Residual Norm', filename='DD_gmres_residuals')
+    plot_mesh(g_vtx, g_elt, np.real(u), title='GMRES Solution - Real Part - DD', xlabel='x', ylabel='y', filename='DD_gmres_u_real')
+    plot_mesh(g_vtx, g_elt, np.abs(u), title='GMRES Solution - Magnitude - DD', xlabel='x', ylabel='y', filename='DD_gmres_u_abs')
+    

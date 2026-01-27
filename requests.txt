@@ -1,0 +1,24 @@
+Section 2.5 (no MPI)
+
+1. Implementation
+2. Implementation
+3. Plots as described, already present
+4. (Only for GMRES)
+    - Plot n iter needed for convergence vs DoFs (nx * ny)
+    - Plot residual obtained vs DoFs. Hopefully they all converge before reaching maxit -> this plot should be a flat line.
+
+5. (Only for GMRES)
+    - Plot n ietr needed for convergence vs J (choose the range of J and make sure: 2*subdiv_per_unit_length is a multiple of all of them). Again I still hope they all converge, if not increase max_iter
+    - Plot n ietr needed for convergence vs J (fix n of DoFs per subdomain and increase Ly)
+
+6. Plot done DD_*_u_abs.png and DD_*_u_real.png
+
+7. I assume global_sol = True vs global_sol = False for the same global mesh. (Since we are doing DD with no mpi we cannot expect much, especially because the final linear system to solve should be bigger)
+
+
+Section 3 MPI
+
+1. Implementation
+
+2. Strong scalability and Weak scalability, similar to what is done before.
+

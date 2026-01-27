@@ -481,6 +481,7 @@ np.random.seed(6969)
 Lx = 1  # Length in x direction
 Ly = 2  # Length in y direction
 subdiv_per_unit_length = 32
+
 nx = 1 + Lx * subdiv_per_unit_length  # Number of points in x direction
 ny = 1 + Ly * subdiv_per_unit_length  # Number of points in y direction
 k = 16  # Wavenumber of the problem
@@ -488,6 +489,8 @@ ns = 8  # Number of point sources + random position and weight below
 sp = [np.random.rand(3) * [Lx, Ly, 50.0] for _ in np.arange(ns)]
 J = size   # number of subdomains
 j = rank
+
+assert (ny - 1) % J == 0
 
 # Fixed point relaxation parameter
 omega = 0.6969
@@ -541,7 +544,7 @@ comm.Gatherv(
     root=0
 )
 
-# Turn bold_u in uu = R.T @ R @ bold_u
+# Turn uu in u = (R.T @ R)^-1 @ R.T @ uu
 if rank == 0:
     R = None
 

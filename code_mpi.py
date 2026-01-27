@@ -1,5 +1,6 @@
 #! /usr/bin/python3
 from mpi4py import MPI
+import os
 
 comm = MPI.COMM_WORLD
 rank = comm.Get_rank()
@@ -309,7 +310,7 @@ def from_pj_to_uj(Sj_fact, Bj, Tj, bj, pj):
     return uj
 
 
-def fixed_point_parallel(omega, pj_0, gj, pi_op, ss_op, max_it=5000, tol=1e-8, check_every=5):
+def fixed_point_parallel(omega, pj_0, gj, pi_op, ss_op, max_it=5000, tol=1e-12, check_every=150):
     pj = pj_0.copy()
     it = 0
     converged = False
@@ -406,7 +407,19 @@ def point_source(sp, k):
         return v
     return ps 
 
-def plot_mesh(vtx, elt, val=None, **kwargs):
+def plot_mesh(vtx, elt, val=None, title=None, xlabel=None, ylabel=None, filename=None, **kwargs):
+    """
+    Plot mesh with optional colormap and save to file.
+    
+    :param vtx: vertices
+    :param elt: elements
+    :param val: values to plot (if None, just plot mesh)
+    :param title: title of the plot
+    :param xlabel: label for x-axis
+    :param ylabel: label for y-axis
+    :param filename: filename to save (without extension), saved in plots/ folder
+    :param kwargs: additional arguments passed to triplot/tripcolor
+    """
     trig = mtri.Triangulation(vtx[:,0], vtx[:,1], elt)
     if val is None:
         plt.triplot(trig, **kwargs)
@@ -415,11 +428,56 @@ def plot_mesh(vtx, elt, val=None, **kwargs):
                       shading='gouraud',
                       cmap=cm.jet, **kwargs)
     plt.axis('equal')
+    
+    if title is not None:
+        plt.title(title)
+    if xlabel is not None:
+        plt.xlabel(xlabel)
+    if ylabel is not None:
+        plt.ylabel(ylabel)
+    
+    if filename is not None:
+        os.makedirs('plots', exist_ok=True)
+        filepath = f'plots/{filename}.png'
+        plt.savefig(filepath, dpi=150, bbox_inches='tight')
+        plt.close()
+    else:
+        plt.show()
 
+
+def plot_residuals(residuals, title=None, xlabel=None, ylabel=None, filename=None, **kwargs):
+    """
+    Plot residuals on a semilogy scale and save to file.
+    
+    :param residuals: array of residual values
+    :param title: title of the plot
+    :param xlabel: label for x-axis
+    :param ylabel: label for y-axis
+    :param filename: filename to save (without extension), saved in plots/ folder
+    :param kwargs: additional arguments passed to semilogy
+    """
+    plt.semilogy(residuals, **kwargs)
+    
+    if title is not None:
+        plt.title(title)
+    if xlabel is not None:
+        plt.xlabel(xlabel)
+    if ylabel is not None:
+        plt.ylabel(ylabel)
+    else:
+        plt.ylabel('Residual Norm')
+    
+    if filename is not None:
+        os.makedirs('plots', exist_ok=True)
+        filepath = f'plots/{filename}.png'
+        plt.savefig(filepath, dpi=150, bbox_inches='tight')
+        plt.close()
+    else:
+        plt.show()
 
 
 # Problem parameters
-np.random.seed()
+np.random.seed(6969)
 Lx = 1  # Length in x direction
 Ly = 2  # Length in y direction
 subdiv_per_unit_length = 32
@@ -460,8 +518,7 @@ ss_op = S_operator_parallel(nx, J, Bj, Tj, Sj_fact)
 
 pj_0 = 0.6969 * np.ones_like(gj)
 
-# TODO : fixed point should broadcast intermediate result to check for convergence
-pj_n, res_hist_fixed_point = fixed_point_parallel(omega, pj_0, gj, pi_op, ss_op, max_it=5000)
+pj_n, res_hist_fixed_point = fixed_point_parallel(omega, pj_0, gj, pi_op, ss_op, max_it=5000, check_every=1)
 uj = from_pj_to_uj(Sj_fact, Bj, Tj, bj, pj_n)
 
 # gather uj on rank 0
@@ -509,12 +566,6 @@ if rank == 0:
     if not plot:
         exit()
 
-    plt.semilogy(res_hist_fixed_point)
-    plt.show()
-
-    plot_mesh(g_vtx, g_elt, np.real(u))
-    plt.colorbar()
-    plt.show()
-    plot_mesh(g_vtx, g_elt, np.abs(u))
-    plt.colorbar()
-    plt.show()
+    plot_residuals(res_hist_fixed_point, title=f'Fixed Point Convergence - DD - MPI - N {size}', xlabel='Iteration', ylabel='Residual Norm', filename='MPI_DD_fixed_point_residuals')
+    plot_mesh(g_vtx, g_elt, np.real(u), title=f'Fixed Point Solution - Real Part - DD - MPI - N {size}', xlabel='x', ylabel='y', filename='MPI_DD_fixed_point_u_real')
+    plot_mesh(g_vtx, g_elt, np.abs(u), title=f'Fixed Point Solution - Magnitude - DD - MPI - N {size}', xlabel='x', ylabel='y', filename='MPI_DD_fixed_point_u_abs')

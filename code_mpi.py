@@ -268,26 +268,35 @@ def Pi_operator_parallel(nx, Cj, J):
     global_vector_size = 2 * nx * (J - 1)
 
     def matvec(xj):
-        # expand local vector from V(Sigma_j) to VV(S)
-        xx = Cj.T @ xj
+        PI_xj = np.zeros_like(xj, dtype=np.complex128)
 
-        # apply parallel reduction
-        comm.Allreduce(MPI.IN_PLACE, xx, op=MPI.SUM)
+        #bottom swap (with rank-1)
+        if rank > 0:
+            # my bottom interface is at index [0:nx]
+            bottom = xj[0:nx]
+            neighbor_below = rank - 1
+            recv_buffer = np.zeros(nx, dtype=np.complex128)
 
-        PI_xx = np.zeros_like(xx)
-        # Apply PI operator
-        for interface_idx in range(J - 1):
-            # Each interface has 2*nx values (nx from each side)
-            idx1_start = 2 * interface_idx * nx
-            idx1_end = idx1_start + nx
-            idx2_start = idx1_end
-            idx2_end = idx2_start + nx
+            # 1 for top->bottom, 2 for bottom->top
+            comm.Sendrecv(
+                sendbuf=bottom,dest=neighbor_below,sendtag=1,
+                recvbuf=recv_buffer, source=neighbor_below, recvtag=2,)
+            PI_xj[0:nx] = recv_buffer
 
-            # Swap the two halves
-            PI_xx[idx1_start:idx1_end] = xx[idx2_start:idx2_end]
-            PI_xx[idx2_start:idx2_end] = xx[idx1_start:idx1_end]
+        #top swap (with rank+1)
+        if rank < size - 1:
+            # If I have a bottom, my top starts at nx
+            start_idx = nx if rank > 0 else 0
+            top = xj[start_idx : start_idx + nx]
+            neighbor_above = rank + 1
+            recv_buffer = np.zeros(nx, dtype=np.complex128)
 
-        return Cj @ PI_xx
+            comm.Sendrecv(
+                sendbuf=top,dest=neighbor_above,sendtag=2,
+                recvbuf=recv_buffer,source=neighbor_above,recvtag=1,)
+            PI_xj[start_idx : start_idx + nx] = recv_buffer
+
+        return PI_xj
 
     return spla.LinearOperator((local_vector_size, local_vector_size), matvec=matvec)
 
@@ -480,7 +489,7 @@ def plot_residuals(residuals, title=None, xlabel=None, ylabel=None, filename=Non
 np.random.seed(6969)
 Lx = 1  # Length in x direction
 Ly = 2  # Length in y direction
-subdiv_per_unit_length = 32
+subdiv_per_unit_length = 64
 
 nx = 1 + Lx * subdiv_per_unit_length  # Number of points in x direction
 ny = 1 + Ly * subdiv_per_unit_length  # Number of points in y direction
@@ -521,7 +530,7 @@ ss_op = S_operator_parallel(nx, J, Bj, Tj, Sj_fact)
 
 pj_0 = 0.6969 * np.ones_like(gj)
 
-pj_n, res_hist_fixed_point = fixed_point_parallel(omega, pj_0, gj, pi_op, ss_op, max_it=5000, check_every=1)
+pj_n, res_hist_fixed_point = fixed_point_parallel(omega, pj_0, gj, pi_op, ss_op, max_it=5000, tol=1e-6, check_every=1)
 uj = from_pj_to_uj(Sj_fact, Bj, Tj, bj, pj_n)
 
 # gather uj on rank 0
